@@ -2,6 +2,27 @@
 let myUser = null;
 let allFiles = [];
 let allUsers = [];
+let currentTab = 'files';
+let browsePath = '';        // current relative path in shared folder
+let hasSharedFolder = false;
+let sharedFolderName = 'Shared';
+
+// Preview modal state
+let previewMode = null;     // 'upload' | 'browse'
+let previewId = null;
+let previewBrowsePath = null;
+
+/* ── Init ──────────────────────────────────────────────────────────────────── */
+(async function init() {
+  const cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({}));
+  hasSharedFolder = !!cfg.hasSharedFolder;
+  sharedFolderName = cfg.sharedFolderName || 'Shared';
+
+  if (hasSharedFolder) {
+    document.getElementById('browse-tab-btn').classList.remove('hidden');
+    document.getElementById('shared-folder-name').textContent = sharedFolderName;
+  }
+})();
 
 /* ── Socket ────────────────────────────────────────────────────────────────── */
 const socket = io({ transports: ['websocket', 'polling'] });
@@ -16,18 +37,10 @@ socket.on('init', ({ user, files, users }) => {
   addSysMsg(`You joined as ${user.name}`);
 });
 
-socket.on('user:joined', user => {
-  addSysMsg(`${user.name} joined`);
-});
+socket.on('user:joined', user => addSysMsg(`${user.name} joined`));
+socket.on('user:left',   ({ name }) => addSysMsg(`${name} left`));
 
-socket.on('user:left', ({ name }) => {
-  addSysMsg(`${name} left`);
-});
-
-socket.on('users:update', users => {
-  allUsers = users;
-  renderUsers();
-});
+socket.on('users:update', users => { allUsers = users; renderUsers(); });
 
 socket.on('user:renamed', ({ name }) => {
   myUser.name = name;
@@ -39,19 +52,33 @@ socket.on('user:renamed', ({ name }) => {
 socket.on('file:added', file => {
   if (!allFiles.find(f => f.id === file.id)) {
     allFiles.unshift(file);
-    renderFiles();
+    if (currentTab === 'files') renderFiles();
     addSysMsg(`${file.uploadedBy} shared "${file.name}"`);
   }
 });
 
 socket.on('file:removed', ({ id }) => {
   allFiles = allFiles.filter(f => f.id !== id);
-  renderFiles();
+  if (currentTab === 'files') renderFiles();
 });
 
-socket.on('chat:message', msg => {
-  addChatMsg(msg);
+socket.on('chat:message', msg => addChatMsg(msg));
+
+/* ── Tabs ──────────────────────────────────────────────────────────────────── */
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.getElementById('tab-files').classList.toggle('hidden', tab !== 'files');
+  document.getElementById('tab-browse').classList.toggle('hidden', tab !== 'browse');
+  document.getElementById('upload-btn').classList.toggle('hidden', tab !== 'files');
+  document.getElementById('search-box').classList.toggle('hidden', tab !== 'files');
+
+  if (tab === 'browse') loadBrowse(browsePath);
+}
 
 /* ── Identity ──────────────────────────────────────────────────────────────── */
 function setMyIdentity(user) {
@@ -63,12 +90,7 @@ function setAvatarColor(el, name) {
   const hue = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) & 0xffffff, 0) % 360;
   el.style.background = `hsl(${hue}, 65%, 50%)`;
   el.textContent = name[0]?.toUpperCase() || '?';
-  el.style.display = 'flex';
-  el.style.alignItems = 'center';
-  el.style.justifyContent = 'center';
-  el.style.color = '#fff';
-  el.style.fontWeight = '700';
-  el.style.fontSize = '13px';
+  Object.assign(el.style, { display:'flex', alignItems:'center', justifyContent:'center', color:'#fff', fontWeight:'700', fontSize:'13px' });
 }
 
 /* ── Rename ────────────────────────────────────────────────────────────────── */
@@ -76,7 +98,6 @@ document.getElementById('rename-btn').addEventListener('click', () => {
   document.getElementById('rename-form').classList.toggle('hidden');
   document.getElementById('rename-input').focus();
 });
-
 document.getElementById('rename-confirm').addEventListener('click', doRename);
 document.getElementById('rename-input').addEventListener('keydown', e => { if (e.key === 'Enter') doRename(); });
 
@@ -88,16 +109,14 @@ function doRename() {
   document.getElementById('rename-input').value = '';
 }
 
-/* ── Users list ────────────────────────────────────────────────────────────── */
+/* ── Users ─────────────────────────────────────────────────────────────────── */
 function renderUsers() {
-  const ul = document.getElementById('user-list');
   document.getElementById('user-count').textContent = allUsers.length;
-  ul.innerHTML = allUsers.map(u => `
+  document.getElementById('user-list').innerHTML = allUsers.map(u => `
     <li class="${u.id === myUser?.id ? 'me' : ''}">
       <span class="dot"></span>
       <span>${escHtml(u.name)}${u.id === myUser?.id ? ' (you)' : ''}</span>
-    </li>
-  `).join('');
+    </li>`).join('');
 }
 
 /* ── Chat ──────────────────────────────────────────────────────────────────── */
@@ -130,133 +149,77 @@ function addSysMsg(text) {
   box.scrollTop = box.scrollHeight;
 }
 
-/* ── File upload ───────────────────────────────────────────────────────────── */
+/* ── Upload ────────────────────────────────────────────────────────────────── */
 const mainEl = document.getElementById('main');
 const dropOverlay = document.getElementById('drop-overlay');
 let dragCounter = 0;
 
 mainEl.addEventListener('dragenter', e => { e.preventDefault(); dragCounter++; dropOverlay.classList.add('active'); });
-mainEl.addEventListener('dragleave', () => { dragCounter--; if (dragCounter <= 0) { dragCounter = 0; dropOverlay.classList.remove('active'); } });
+mainEl.addEventListener('dragleave', () => { if (--dragCounter <= 0) { dragCounter = 0; dropOverlay.classList.remove('active'); } });
 mainEl.addEventListener('dragover', e => e.preventDefault());
 mainEl.addEventListener('drop', e => {
-  e.preventDefault();
-  dragCounter = 0;
-  dropOverlay.classList.remove('active');
-  if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+  e.preventDefault(); dragCounter = 0; dropOverlay.classList.remove('active');
+  if (e.dataTransfer.files.length) [...e.dataTransfer.files].forEach(uploadSingle);
 });
-
 document.getElementById('file-input').addEventListener('change', e => {
-  if (e.target.files.length) uploadFiles(e.target.files);
+  if (e.target.files.length) [...e.target.files].forEach(uploadSingle);
   e.target.value = '';
 });
 
-function uploadFiles(fileList) {
-  [...fileList].forEach(file => uploadSingle(file));
-}
-
 function uploadSingle(file) {
-  const id = Math.random().toString(36).slice(2);
   const queue = document.getElementById('upload-queue');
   const item = document.createElement('div');
   item.className = 'upload-item';
-  item.id = `uq-${id}`;
-  item.innerHTML = `
-    <div class="uf-name">${escHtml(file.name)} <span class="uf-size">(${fmtSize(file.size)})</span></div>
-    <div class="progress-bar"><div class="progress-fill" style="width:0%"></div></div>
-  `;
+  item.innerHTML = `<div class="uf-name">${escHtml(file.name)} <span>(${fmtSize(file.size)})</span></div>
+    <div class="progress-bar"><div class="progress-fill" style="width:0%"></div></div>`;
   queue.appendChild(item);
 
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('username', myUser?.name || 'Anonymous');
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('username', myUser?.name || 'Anonymous');
 
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/upload');
-
   xhr.upload.addEventListener('progress', e => {
-    if (e.lengthComputable) {
-      const pct = Math.round((e.loaded / e.total) * 100);
-      item.querySelector('.progress-fill').style.width = `${pct}%`;
-    }
+    if (e.lengthComputable) item.querySelector('.progress-fill').style.width = `${Math.round(e.loaded/e.total*100)}%`;
   });
-
   xhr.addEventListener('load', () => {
-    if (xhr.status === 200) {
-      item.classList.add('done');
-      setTimeout(() => item.remove(), 1500);
-    } else {
-      item.classList.add('error');
-      item.querySelector('.uf-name').textContent += ' — upload failed';
-    }
+    item.classList.add(xhr.status === 200 ? 'done' : 'error');
+    setTimeout(() => item.remove(), 1500);
   });
-
-  xhr.addEventListener('error', () => {
-    item.classList.add('error');
-    item.querySelector('.uf-name').textContent += ' — network error';
-  });
-
-  xhr.send(formData);
+  xhr.addEventListener('error', () => { item.classList.add('error'); });
+  xhr.send(fd);
 }
 
-/* ── File grid ─────────────────────────────────────────────────────────────── */
+/* ── Files tab ─────────────────────────────────────────────────────────────── */
 let searchQuery = '';
-document.getElementById('search-box').addEventListener('input', e => {
-  searchQuery = e.target.value.toLowerCase();
-  renderFiles();
-});
+document.getElementById('search-box').addEventListener('input', e => { searchQuery = e.target.value.toLowerCase(); renderFiles(); });
 
 function renderFiles() {
-  const grid = document.getElementById('file-grid');
+  const grid  = document.getElementById('file-grid');
   const empty = document.getElementById('empty-state');
   const filtered = allFiles.filter(f => f.name.toLowerCase().includes(searchQuery));
 
-  if (filtered.length === 0) {
-    grid.innerHTML = '';
-    empty.classList.remove('hidden');
-    return;
-  }
+  if (!filtered.length) { grid.innerHTML = ''; empty.classList.remove('hidden'); return; }
   empty.classList.add('hidden');
-  grid.innerHTML = filtered.map(f => fileCard(f)).join('');
+  grid.innerHTML = filtered.map(uploadCard).join('');
 
-  // Attach event listeners
   grid.querySelectorAll('.file-card').forEach(card => {
-    const id = card.dataset.id;
-    card.addEventListener('click', e => {
-      if (e.target.closest('button')) return;
-      openPreview(id);
-    });
+    card.addEventListener('click', e => { if (e.target.closest('button')) return; openUploadPreview(card.dataset.id); });
   });
-  grid.querySelectorAll('.btn-download').forEach(btn => {
-    btn.addEventListener('click', e => {
-      e.stopPropagation();
-      downloadFile(btn.dataset.id);
-    });
-  });
-  grid.querySelectorAll('.btn-delete').forEach(btn => {
-    btn.addEventListener('click', e => {
-      e.stopPropagation();
-      deleteFile(btn.dataset.id);
-    });
-  });
+  grid.querySelectorAll('.btn-download').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); downloadUpload(btn.dataset.id); }));
+  grid.querySelectorAll('.btn-delete').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); deleteFile(btn.dataset.id); }));
 }
 
-function fileCard(f) {
-  const icon = fileIcon(f.mimeType, f.name);
+function uploadCard(f) {
   const isVideo = f.mimeType?.startsWith('video/');
   const isImage = f.mimeType?.startsWith('image/');
-  const date = new Date(f.uploadedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const isShared = f.source === 'shared';
-
-  let thumb = `<span class="type-icon">${icon}</span>`;
+  const date = new Date(f.uploadedAt).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+  let thumb = `<span class="type-icon">${fileIcon(f.mimeType, f.name)}</span>`;
   if (isImage) thumb = `<img src="/api/files/${f.id}/stream" loading="lazy" onerror="this.style.display='none'" />`;
-
   return `
-    <div class="file-card${isShared ? ' is-shared' : ''}" data-id="${f.id}">
-      <div class="file-thumb">
-        ${thumb}
-        ${isVideo ? '<span class="video-badge">▶ VIDEO</span>' : ''}
-        ${isShared ? '<span class="shared-badge">📂 Shared</span>' : ''}
-      </div>
+    <div class="file-card" data-id="${f.id}">
+      <div class="file-thumb">${thumb}${isVideo ? '<span class="video-badge">▶ VIDEO</span>' : ''}</div>
       <div class="file-info">
         <div class="file-name" title="${escHtml(f.name)}">${escHtml(f.name)}</div>
         <div class="file-meta">${fmtSize(f.size)} · ${escHtml(f.uploadedBy)}</div>
@@ -264,92 +227,180 @@ function fileCard(f) {
       </div>
       <div class="file-actions">
         <button class="btn btn-ghost btn-download" data-id="${f.id}">⬇ Download</button>
-        ${f.deletable ? `<button class="btn btn-danger btn-delete" data-id="${f.id}" title="Delete">🗑</button>` : ''}
+        <button class="btn btn-danger btn-delete" data-id="${f.id}">🗑</button>
       </div>
-    </div>
-  `;
+    </div>`;
 }
 
-function downloadFile(id) {
-  const a = document.createElement('a');
-  a.href = `/api/files/${id}/download`;
-  a.click();
-}
+function downloadUpload(id) { const a = document.createElement('a'); a.href = `/api/files/${id}/download`; a.click(); }
 
 async function deleteFile(id) {
   if (!confirm('Delete this file for everyone?')) return;
   await fetch(`/api/files/${id}`, { method: 'DELETE' });
 }
 
-/* ── Preview modal ─────────────────────────────────────────────────────────── */
-let currentPreviewId = null;
+/* ── Browse tab ────────────────────────────────────────────────────────────── */
+async function loadBrowse(relPath) {
+  browsePath = relPath || '';
+  const res = await fetch(`/api/browse?dir=${encodeURIComponent(browsePath)}`);
+  if (!res.ok) { renderBrowseError(await res.json().then(j => j.error).catch(() => 'Error')); return; }
+  const data = await res.json();
+  renderBrowse(data);
+}
 
-function openPreview(id) {
+function renderBrowse({ currentPath, dirs, files }) {
+  // Breadcrumb
+  const bc = document.getElementById('breadcrumb');
+  const parts = currentPath ? currentPath.split('/') : [];
+  let crumbs = `<span class="crumb crumb-root" data-path="">📂 ${escHtml(sharedFolderName)}</span>`;
+  parts.forEach((part, i) => {
+    const p = parts.slice(0, i + 1).join('/');
+    crumbs += `<span class="crumb-sep">›</span><span class="crumb" data-path="${escHtml(p)}">${escHtml(part)}</span>`;
+  });
+  bc.innerHTML = crumbs;
+  bc.querySelectorAll('.crumb').forEach(c => {
+    c.addEventListener('click', () => loadBrowse(c.dataset.path));
+  });
+
+  const grid = document.getElementById('browse-grid');
+  const empty = document.getElementById('browse-empty');
+
+  if (!dirs.length && !files.length) { grid.innerHTML = ''; empty.classList.remove('hidden'); return; }
+  empty.classList.add('hidden');
+
+  grid.innerHTML = [
+    ...dirs.map(d => folderCard(d)),
+    ...files.map(f => browseFileCard(f))
+  ].join('');
+
+  grid.querySelectorAll('.folder-card').forEach(card => {
+    card.addEventListener('click', () => loadBrowse(card.dataset.path));
+  });
+  grid.querySelectorAll('.browse-file-card').forEach(card => {
+    card.addEventListener('click', e => { if (e.target.closest('button')) return; openBrowsePreview(card.dataset.path, card.dataset.mime, card.dataset.name, card.dataset.size); });
+  });
+  grid.querySelectorAll('.btn-browse-dl').forEach(btn => {
+    btn.addEventListener('click', e => { e.stopPropagation(); downloadBrowse(btn.dataset.path, btn.dataset.name); });
+  });
+}
+
+function folderCard(d) {
+  return `
+    <div class="file-card folder-card" data-path="${escHtml(d.path)}">
+      <div class="file-thumb folder-thumb">
+        <span class="type-icon">📁</span>
+      </div>
+      <div class="file-info">
+        <div class="file-name" title="${escHtml(d.name)}">${escHtml(d.name)}</div>
+        <div class="file-meta">${d.childCount} item${d.childCount !== 1 ? 's' : ''}</div>
+      </div>
+    </div>`;
+}
+
+function browseFileCard(f) {
+  const isVideo = f.mimeType?.startsWith('video/');
+  const isImage = f.mimeType?.startsWith('image/');
+  const date = f.mtime ? new Date(f.mtime).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+  const streamUrl = `/api/browse/stream?path=${encodeURIComponent(f.path)}`;
+  let thumb = `<span class="type-icon">${fileIcon(f.mimeType, f.name)}</span>`;
+  if (isImage) thumb = `<img src="${streamUrl}" loading="lazy" onerror="this.style.display='none'" />`;
+  return `
+    <div class="file-card browse-file-card" data-path="${escHtml(f.path)}" data-mime="${escHtml(f.mimeType)}" data-name="${escHtml(f.name)}" data-size="${f.size}">
+      <div class="file-thumb">${thumb}${isVideo ? '<span class="video-badge">▶ VIDEO</span>' : ''}</div>
+      <div class="file-info">
+        <div class="file-name" title="${escHtml(f.name)}">${escHtml(f.name)}</div>
+        <div class="file-meta">${fmtSize(f.size)}${date ? ' · ' + date : ''}</div>
+      </div>
+      <div class="file-actions">
+        <button class="btn btn-ghost btn-browse-dl" data-path="${escHtml(f.path)}" data-name="${escHtml(f.name)}">⬇ Download</button>
+      </div>
+    </div>`;
+}
+
+function downloadBrowse(relPath, name) {
+  const a = document.createElement('a');
+  a.href = `/api/browse/download?path=${encodeURIComponent(relPath)}`;
+  a.download = name;
+  a.click();
+}
+
+function renderBrowseError(msg) {
+  document.getElementById('browse-grid').innerHTML = `<div style="color:var(--danger);padding:20px">${escHtml(msg)}</div>`;
+}
+
+/* ── Preview modal ─────────────────────────────────────────────────────────── */
+function openUploadPreview(id) {
   const f = allFiles.find(f => f.id === id);
   if (!f) return;
-  currentPreviewId = id;
+  previewMode = 'upload'; previewId = id; previewBrowsePath = null;
+  openModal(f.name, f.mimeType, `/api/files/${id}/stream`, id, null);
+}
 
-  document.getElementById('modal-title').textContent = f.name;
+function openBrowsePreview(relPath, mimeType, name, size) {
+  previewMode = 'browse'; previewId = null; previewBrowsePath = relPath;
+  openModal(name, mimeType, `/api/browse/stream?path=${encodeURIComponent(relPath)}`, null, relPath);
+}
+
+function openModal(name, mimeType, streamUrl, uploadId, browsePath) {
+  document.getElementById('modal-title').textContent = name;
   const body = document.getElementById('modal-body');
   body.innerHTML = '';
-
-  const url = `/api/files/${id}/stream`;
-  const mime = f.mimeType || '';
+  const mime = mimeType || '';
 
   if (mime.startsWith('video/')) {
     const v = document.createElement('video');
-    v.src = url; v.controls = true; v.autoplay = false;
-    v.style.maxWidth = '100%'; v.style.maxHeight = '70vh';
+    Object.assign(v, { src: streamUrl, controls: true, autoplay: false });
+    v.style.cssText = 'max-width:100%;max-height:70vh;';
     body.appendChild(v);
   } else if (mime.startsWith('audio/')) {
     const a = document.createElement('audio');
-    a.src = url; a.controls = true;
+    Object.assign(a, { src: streamUrl, controls: true });
     body.appendChild(a);
   } else if (mime.startsWith('image/')) {
     const img = document.createElement('img');
-    img.src = url; img.alt = f.name;
+    Object.assign(img, { src: streamUrl, alt: name });
     body.appendChild(img);
   } else if (mime === 'application/pdf') {
     const embed = document.createElement('embed');
-    embed.src = url; embed.type = 'application/pdf';
+    Object.assign(embed, { src: streamUrl, type: 'application/pdf' });
     embed.style.cssText = 'width:100%;height:70vh;';
     body.appendChild(embed);
   } else if (mime.startsWith('text/')) {
-    fetch(url).then(r => r.text()).then(text => {
+    fetch(streamUrl).then(r => r.text()).then(text => {
       const pre = document.createElement('pre');
       pre.textContent = text.slice(0, 100_000);
       pre.style.cssText = 'padding:16px;white-space:pre-wrap;word-break:break-all;font-size:13px;max-height:65vh;overflow:auto;width:100%;background:var(--bg3);color:var(--text)';
       body.appendChild(pre);
     });
   } else {
-    body.innerHTML = `<div class="no-preview">No preview available for this file type<br/><small>${escHtml(mime || 'unknown type')}</small></div>`;
+    body.innerHTML = `<div class="no-preview">No preview available<br/><small>${escHtml(mime || 'unknown type')}</small></div>`;
   }
 
   document.getElementById('modal-overlay').classList.remove('hidden');
 }
 
 document.getElementById('modal-close').addEventListener('click', closeModal);
-document.getElementById('modal-overlay').addEventListener('click', e => { if (e.target === document.getElementById('modal-overlay')) closeModal(); });
+document.getElementById('modal-overlay').addEventListener('click', e => { if (e.target.id === 'modal-overlay') closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 document.getElementById('modal-download').addEventListener('click', () => {
-  if (currentPreviewId) downloadFile(currentPreviewId);
+  if (previewMode === 'upload' && previewId) downloadUpload(previewId);
+  if (previewMode === 'browse' && previewBrowsePath) downloadBrowse(previewBrowsePath, document.getElementById('modal-title').textContent);
 });
 
 function closeModal() {
   document.getElementById('modal-overlay').classList.add('hidden');
-  // Stop any media playing
   document.getElementById('modal-body').querySelectorAll('video,audio').forEach(el => el.pause());
   document.getElementById('modal-body').innerHTML = '';
-  currentPreviewId = null;
+  previewMode = previewId = previewBrowsePath = null;
 }
 
 /* ── Helpers ───────────────────────────────────────────────────────────────── */
 function fmtSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes < 1024**2) return `${(bytes/1024).toFixed(1)} KB`;
+  if (bytes < 1024**3) return `${(bytes/1024**2).toFixed(1)} MB`;
+  return `${(bytes/1024**3).toFixed(2)} GB`;
 }
 
 function escHtml(str) {
@@ -358,15 +409,14 @@ function escHtml(str) {
 
 function fileIcon(mime, name) {
   if (!mime) mime = '';
-  if (mime.startsWith('video/')) return '🎬';
-  if (mime.startsWith('audio/')) return '🎵';
-  if (mime.startsWith('image/')) return '🖼️';
+  if (mime.startsWith('video/'))  return '🎬';
+  if (mime.startsWith('audio/'))  return '🎵';
+  if (mime.startsWith('image/'))  return '🖼️';
   if (mime === 'application/pdf') return '📄';
-  if (mime.startsWith('text/')) return '📝';
-  if (mime.includes('zip') || mime.includes('tar') || mime.includes('rar') || mime.includes('7z')) return '🗜️';
-  if (mime.includes('word') || name?.endsWith('.docx') || name?.endsWith('.doc')) return '📃';
-  if (mime.includes('excel') || name?.endsWith('.xlsx') || name?.endsWith('.csv')) return '📊';
-  if (mime.includes('powerpoint') || name?.endsWith('.pptx')) return '📊';
-  if (mime.includes('executable') || name?.endsWith('.exe') || name?.endsWith('.msi')) return '⚙️';
+  if (mime.startsWith('text/'))   return '📝';
+  if (/zip|tar|rar|7z/.test(mime)) return '🗜️';
+  if (/word|docx?/.test(mime) || /\.docx?$/.test(name||'')) return '📃';
+  if (/excel|xlsx?|csv/.test(mime)) return '📊';
+  if (/executable|\.exe$|\.msi$/.test((mime||'')+(name||''))) return '⚙️';
   return '📁';
 }

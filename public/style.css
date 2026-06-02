@@ -87,10 +87,42 @@ html, body { height: 100%; font-family: 'Segoe UI', system-ui, sans-serif; backg
 
 #topbar {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 24px; border-bottom: 1px solid var(--border);
-  background: var(--bg2);
+  padding: 0 24px; border-bottom: 1px solid var(--border);
+  background: var(--bg2); min-height: 54px; gap: 12px;
 }
-#topbar h1 { font-size: 20px; font-weight: 700; }
+
+/* ── Tabs ──────────────────────────────────────────────────────────────────── */
+#tab-bar { display: flex; align-items: stretch; gap: 2px; height: 100%; }
+.tab-btn {
+  background: none; border: none; color: var(--text2); font-size: 13px; font-weight: 600;
+  padding: 0 16px; cursor: pointer; border-bottom: 3px solid transparent;
+  transition: color .15s, border-color .15s; white-space: nowrap;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ── Browse layout ─────────────────────────────────────────────────────────── */
+#tab-files, #tab-browse { display: flex; flex-direction: column; flex: 1; overflow: hidden; min-height: 0; }
+#tab-browse { overflow-y: auto; }
+
+/* ── Breadcrumb ────────────────────────────────────────────────────────────── */
+#breadcrumb {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  padding: 10px 24px; border-bottom: 1px solid var(--border);
+  background: var(--bg2); font-size: 13px;
+}
+.crumb { cursor: pointer; color: var(--text2); padding: 3px 6px; border-radius: 5px; }
+.crumb:hover { background: var(--bg3); color: var(--text); }
+.crumb:last-child { color: var(--text); font-weight: 600; cursor: default; }
+.crumb:last-child:hover { background: none; }
+.crumb-root { color: var(--accent2); font-weight: 600; }
+.crumb-root:hover { background: var(--bg3); }
+.crumb-sep { color: var(--border); font-size: 16px; user-select: none; }
+
+/* ── Folder cards ──────────────────────────────────────────────────────────── */
+.folder-card .folder-thumb { background: rgba(108,99,255,.08); }
+.folder-card:hover { border-color: var(--accent2); }
+.folder-card .file-thumb .type-icon { font-size: 52px; }
 
 #header-actions { display: flex; align-items: center; gap: 10px; }
 #search-box { background: var(--bg3); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 7px 12px; width: 200px; outline: none; font-size: 13px; }
@@ -131,7 +163,7 @@ html, body { height: 100%; font-family: 'Segoe UI', system-ui, sans-serif; backg
 .upload-item.error .progress-fill { background: var(--danger); }
 
 /* ── File grid ─────────────────────────────────────────────────────────────── */
-#file-grid {
+#file-grid, #browse-grid {
   flex: 1; overflow-y: auto; padding: 20px 24px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -173,11 +205,11 @@ html, body { height: 100%; font-family: 'Segoe UI', system-ui, sans-serif; backg
 .file-actions button { flex: 1; font-size: 11px; padding: 5px; }
 
 /* ── Empty state ───────────────────────────────────────────────────────────── */
-#empty-state {
+#empty-state, #browse-empty {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  color: var(--text2); gap: 12px; pointer-events: none;
+  color: var(--text2); gap: 12px; pointer-events: none; padding: 40px;
 }
-#empty-state p { font-size: 15px; }
+#empty-state p, #browse-empty p { font-size: 15px; }
 
 /* ── Modal ─────────────────────────────────────────────────────────────────── */
 #modal-overlay {

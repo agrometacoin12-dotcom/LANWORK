@@ -42,10 +42,14 @@
     <!-- Main content -->
     <main id="main">
       <header id="topbar">
-        <h1>Files</h1>
+        <!-- Tab bar -->
+        <div id="tab-bar">
+          <button class="tab-btn active" data-tab="files">Files</button>
+          <button class="tab-btn hidden" data-tab="browse" id="browse-tab-btn">📂 <span id="shared-folder-name">Shared</span></button>
+        </div>
         <div id="header-actions">
-          <input type="text" id="search-box" placeholder="Search files…" />
-          <label id="upload-btn" class="btn btn-primary">
+          <input type="text" id="search-box" placeholder="Search…" />
+          <label id="upload-btn" class="btn btn-primary" id="upload-label">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             Upload
             <input type="file" id="file-input" multiple style="display:none" />
@@ -64,13 +68,23 @@
       <!-- Upload progress -->
       <div id="upload-queue"></div>
 
-      <!-- File grid -->
-      <div id="file-grid"></div>
+      <!-- ── FILES TAB ───────────────────────────────────────────────────────── -->
+      <div id="tab-files">
+        <div id="file-grid"></div>
+        <div id="empty-state" class="hidden">
+          <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+          <p>No files yet — drop some files or click Upload</p>
+        </div>
+      </div>
 
-      <!-- Empty state -->
-      <div id="empty-state" class="hidden">
-        <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
-        <p>No files yet — drop some files or click Upload</p>
+      <!-- ── BROWSE TAB ──────────────────────────────────────────────────────── -->
+      <div id="tab-browse" class="hidden">
+        <div id="breadcrumb"></div>
+        <div id="browse-grid"></div>
+        <div id="browse-empty" class="hidden">
+          <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <p>This folder is empty</p>
+        </div>
       </div>
     </main>
   </div>
