@@ -245,15 +245,17 @@ function fileCard(f) {
   const isVideo = f.mimeType?.startsWith('video/');
   const isImage = f.mimeType?.startsWith('image/');
   const date = new Date(f.uploadedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const isShared = f.source === 'shared';
 
   let thumb = `<span class="type-icon">${icon}</span>`;
   if (isImage) thumb = `<img src="/api/files/${f.id}/stream" loading="lazy" onerror="this.style.display='none'" />`;
 
   return `
-    <div class="file-card" data-id="${f.id}">
+    <div class="file-card${isShared ? ' is-shared' : ''}" data-id="${f.id}">
       <div class="file-thumb">
         ${thumb}
         ${isVideo ? '<span class="video-badge">▶ VIDEO</span>' : ''}
+        ${isShared ? '<span class="shared-badge">📂 Shared</span>' : ''}
       </div>
       <div class="file-info">
         <div class="file-name" title="${escHtml(f.name)}">${escHtml(f.name)}</div>
@@ -262,7 +264,7 @@ function fileCard(f) {
       </div>
       <div class="file-actions">
         <button class="btn btn-ghost btn-download" data-id="${f.id}">⬇ Download</button>
-        <button class="btn btn-danger btn-delete" data-id="${f.id}" title="Delete">🗑</button>
+        ${f.deletable ? `<button class="btn btn-danger btn-delete" data-id="${f.id}" title="Delete">🗑</button>` : ''}
       </div>
     </div>
   `;
