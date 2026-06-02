@@ -76,13 +76,9 @@ function switchTab(tab) {
   document.getElementById('tab-browse').classList.toggle('hidden', tab !== 'browse');
   document.getElementById('search-box').classList.toggle('hidden', tab !== 'files');
 
-  const uploadLabel = document.getElementById('upload-btn');
-  const uploadText = uploadLabel.querySelector('span.upload-label-text');
-  if (tab === 'browse' && hasSharedFolder) {
-    uploadText.textContent = 'Upload here';
-  } else {
-    uploadText.textContent = 'Upload';
-  }
+  const isBrowse = tab === 'browse' && hasSharedFolder;
+  document.querySelector('#upload-btn .upload-label-text').textContent = isBrowse ? 'Upload here' : 'Upload';
+  document.getElementById('folder-upload-btn').classList.toggle('hidden', !isBrowse);
 
   if (tab === 'browse') loadBrowse(browsePath);
 }
@@ -164,14 +160,101 @@ let dragCounter = 0;
 mainEl.addEventListener('dragenter', e => { e.preventDefault(); dragCounter++; dropOverlay.classList.add('active'); });
 mainEl.addEventListener('dragleave', () => { if (--dragCounter <= 0) { dragCounter = 0; dropOverlay.classList.remove('active'); } });
 mainEl.addEventListener('dragover', e => e.preventDefault());
-mainEl.addEventListener('drop', e => {
+mainEl.addEventListener('drop', async e => {
   e.preventDefault(); dragCounter = 0; dropOverlay.classList.remove('active');
+
+  // Use FileSystem API to support dropped folders
+  const items = [...(e.dataTransfer.items || [])];
+  if (items.length && items[0].webkitGetAsEntry) {
+    const entries = items.map(i => i.webkitGetAsEntry()).filter(Boolean);
+    const hasDir = entries.some(en => en.isDirectory);
+    if (hasDir && currentTab === 'browse' && hasSharedFolder) {
+      const allFiles = (await Promise.all(entries.map(en => readEntryRecursive(en, '')))).flat();
+      uploadFolderFiles(allFiles);
+      return;
+    }
+  }
   if (e.dataTransfer.files.length) [...e.dataTransfer.files].forEach(uploadSingle);
 });
 document.getElementById('file-input').addEventListener('change', e => {
   if (e.target.files.length) [...e.target.files].forEach(uploadSingle);
   e.target.value = '';
 });
+
+document.getElementById('folder-input').addEventListener('change', e => {
+  if (e.target.files.length) uploadFolderFiles([...e.target.files]);
+  e.target.value = '';
+});
+
+// Recursively read a FileSystem API entry into flat File array
+async function readEntryRecursive(entry, prefix) {
+  if (entry.isFile) {
+    return new Promise(resolve => {
+      entry.file(f => {
+        // Attach relative path so uploadFolderFiles can compute the dest dir
+        Object.defineProperty(f, 'webkitRelativePath', { value: prefix + entry.name, configurable: true });
+        resolve([f]);
+      });
+    });
+  }
+  if (entry.isDirectory) {
+    const reader = entry.createReader();
+    const entries = await new Promise(resolve => {
+      const all = [];
+      (function readBatch() {
+        reader.readEntries(batch => { if (!batch.length) return resolve(all); all.push(...batch); readBatch(); });
+      })();
+    });
+    const nested = await Promise.all(entries.map(e => readEntryRecursive(e, prefix + entry.name + '/')));
+    return nested.flat();
+  }
+  return [];
+}
+
+// Upload a collection of files that have webkitRelativePath set (folder upload)
+async function uploadFolderFiles(files) {
+  const queue = document.getElementById('upload-queue');
+
+  // Build a summary progress item
+  const item = document.createElement('div');
+  item.className = 'upload-item';
+  item.innerHTML = `<div class="uf-name">📁 Uploading ${files.length} file${files.length !== 1 ? 's' : ''}…</div>
+    <div class="progress-bar"><div class="progress-fill" style="width:0%"></div></div>`;
+  queue.appendChild(item);
+  const fill = item.querySelector('.progress-fill');
+
+  let done = 0;
+  const concurrency = 4;
+  const tasks = [...files];
+
+  async function runNext() {
+    if (!tasks.length) return;
+    const file = tasks.shift();
+    const relPath = file.webkitRelativePath || file.name;
+    const parts = relPath.split('/');
+    const subDirs = parts.slice(0, -1).join('/');
+    const dir = [browsePath, subDirs].filter(Boolean).join('/');
+
+    await new Promise(resolve => {
+      const fd = new FormData();
+      fd.append('file', file, parts[parts.length - 1]);
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/browse/upload?dir=${encodeURIComponent(dir)}`);
+      xhr.addEventListener('loadend', () => {
+        done++;
+        fill.style.width = `${Math.round(done / files.length * 100)}%`;
+        resolve();
+      });
+      xhr.send(fd);
+    });
+    return runNext();
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, runNext));
+  item.classList.add('done');
+  setTimeout(() => item.remove(), 1500);
+  loadBrowse(browsePath);
+}
 
 function uploadSingle(file) {
   const isBrowse = currentTab === 'browse' && hasSharedFolder;
@@ -288,7 +371,10 @@ function renderBrowse({ currentPath, dirs, files }) {
   ].join('');
 
   grid.querySelectorAll('.folder-card').forEach(card => {
-    card.addEventListener('click', () => loadBrowse(card.dataset.path));
+    card.addEventListener('click', e => { if (e.target.closest('button')) return; loadBrowse(card.dataset.path); });
+  });
+  grid.querySelectorAll('.btn-dl-zip').forEach(btn => {
+    btn.addEventListener('click', e => { e.stopPropagation(); downloadZip(btn.dataset.path, btn.dataset.name); });
   });
   grid.querySelectorAll('.browse-file-card').forEach(card => {
     card.addEventListener('click', e => { if (e.target.closest('button')) return; openBrowsePreview(card.dataset.path, card.dataset.mime, card.dataset.name, card.dataset.size); });
@@ -307,6 +393,9 @@ function folderCard(d) {
       <div class="file-info">
         <div class="file-name" title="${escHtml(d.name)}">${escHtml(d.name)}</div>
         <div class="file-meta">${d.childCount} item${d.childCount !== 1 ? 's' : ''}</div>
+      </div>
+      <div class="file-actions">
+        <button class="btn btn-ghost btn-dl-zip" data-path="${escHtml(d.path)}" data-name="${escHtml(d.name)}">⬇ ZIP</button>
       </div>
     </div>`;
 }
@@ -335,6 +424,13 @@ function downloadBrowse(relPath, name) {
   const a = document.createElement('a');
   a.href = `/api/browse/download?path=${encodeURIComponent(relPath)}`;
   a.download = name;
+  a.click();
+}
+
+function downloadZip(relPath, name) {
+  const a = document.createElement('a');
+  a.href = `/api/browse/download-folder?path=${encodeURIComponent(relPath)}`;
+  a.download = `${name}.zip`;
   a.click();
 }
 

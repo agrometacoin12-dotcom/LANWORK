@@ -7,6 +7,7 @@ const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
 const mime = require('mime-types');
 const os = require('os');
+const archiver = require('archiver');
 
 const app = express();
 const server = http.createServer(app);
@@ -89,13 +90,14 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 * 1024 } });
 
-// Saves directly into the shared folder (preserves original filename)
+// Saves directly into the shared folder, creating subdirs as needed
 const browseStorage = multer.diskStorage({
   destination: (req, _, cb) => {
     if (!SHARE_ROOT) return cb(new Error('No shared folder'));
     const rel = (req.query.dir || '').replace(/\\/g, '/').replace(/^\/+/, '');
     const abs = rel === '' ? SHARE_ROOT : resolveShared(rel);
-    if (!abs || !fs.existsSync(abs)) return cb(new Error('Invalid directory'));
+    if (!abs) return cb(new Error('Invalid directory'));
+    fs.mkdirSync(abs, { recursive: true });
     cb(null, abs);
   },
   filename: (_, file, cb) => cb(null, file.originalname)
@@ -194,6 +196,24 @@ app.post('/api/browse/upload', browseUpload.single('file'), (req, res) => {
     size: req.file.size,
     mimeType: mime.lookup(req.file.originalname) || 'application/octet-stream'
   });
+});
+
+// Download an entire folder as a ZIP
+app.get('/api/browse/download-folder', (req, res) => {
+  if (!SHARE_ROOT) return res.status(404).end();
+  const rel = (req.query.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const abs = rel === '' ? SHARE_ROOT : resolveShared(rel);
+  if (!abs || !fs.existsSync(abs)) return res.status(404).json({ error: 'Folder not found' });
+
+  const folderName = path.basename(abs);
+  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(folderName)}.zip"`);
+  res.setHeader('Content-Type', 'application/zip');
+
+  const archive = archiver('zip', { zlib: { level: 6 } });
+  archive.on('error', err => { console.error('Archive error:', err); res.end(); });
+  archive.pipe(res);
+  archive.directory(abs, folderName);
+  archive.finalize();
 });
 
 // Download a shared-folder file
