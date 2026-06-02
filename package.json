@@ -1,0 +1,17 @@
+{
+  "name": "lan-share",
+  "version": "1.0.0",
+  "description": "LAN file and video sharing system",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "mime-types": "^2.1.35",
+    "multer": "^2.1.1",
+    "socket.io": "^4.6.1",
+    "uuid": "^14.0.0"
+  }
+}

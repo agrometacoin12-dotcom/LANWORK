@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LAN Share</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Sidebar -->
+    <aside id="sidebar">
+      <div id="brand">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12H2M22 12l-4-4M22 12l-4 4M2 12l4-4M2 12l4 4"/></svg>
+        <span>LAN Share</span>
+      </div>
+
+      <div id="my-identity">
+        <div id="avatar-wrap">
+          <div id="avatar"></div>
+          <span id="my-name-display">Connecting…</span>
+        </div>
+        <button id="rename-btn" title="Change your name">✏️</button>
+      </div>
+
+      <div id="rename-form" class="hidden">
+        <input id="rename-input" maxlength="24" placeholder="New name…" />
+        <button id="rename-confirm">OK</button>
+      </div>
+
+      <div class="section-label">Online (<span id="user-count">0</span>)</div>
+      <ul id="user-list"></ul>
+
+      <div class="section-label" style="margin-top:auto">Chat</div>
+      <div id="chat-box"></div>
+      <div id="chat-input-row">
+        <input id="chat-input" placeholder="Send a message…" maxlength="500" />
+        <button id="chat-send">➤</button>
+      </div>
+    </aside>
+
+    <!-- Main content -->
+    <main id="main">
+      <header id="topbar">
+        <h1>Files</h1>
+        <div id="header-actions">
+          <input type="text" id="search-box" placeholder="Search files…" />
+          <label id="upload-btn" class="btn btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Upload
+            <input type="file" id="file-input" multiple style="display:none" />
+          </label>
+        </div>
+      </header>
+
+      <!-- Drop zone overlay -->
+      <div id="drop-overlay">
+        <div id="drop-message">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <p>Drop files to upload</p>
+        </div>
+      </div>
+
+      <!-- Upload progress -->
+      <div id="upload-queue"></div>
+
+      <!-- File grid -->
+      <div id="file-grid"></div>
+
+      <!-- Empty state -->
+      <div id="empty-state" class="hidden">
+        <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+        <p>No files yet — drop some files or click Upload</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- Media preview modal -->
+  <div id="modal-overlay" class="hidden">
+    <div id="modal">
+      <div id="modal-header">
+        <span id="modal-title"></span>
+        <button id="modal-close">✕</button>
+      </div>
+      <div id="modal-body"></div>
+      <div id="modal-footer">
+        <button id="modal-download" class="btn btn-primary">Download</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
