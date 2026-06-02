@@ -1,3 +1,6 @@
+process.on('uncaughtException',  err => console.error('[uncaughtException]', err.message));
+process.on('unhandledRejection', err => console.error('[unhandledRejection]', err));
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -198,6 +201,28 @@ app.post('/api/browse/upload', browseUpload.single('file'), (req, res) => {
   });
 });
 
+// Recursively add files to a zip archive, silently skipping anything unreadable
+function addDirToArchive(archive, dirAbs, archivePrefix) {
+  let entries;
+  try { entries = fs.readdirSync(dirAbs, { withFileTypes: true }); }
+  catch (_) { return; }
+
+  for (const ent of entries) {
+    if (ent.name.startsWith('.')) continue;
+    const fullPath = path.join(dirAbs, ent.name);
+    const entryName = archivePrefix ? `${archivePrefix}/${ent.name}` : ent.name;
+
+    if (ent.isDirectory()) {
+      addDirToArchive(archive, fullPath, entryName);
+    } else if (ent.isFile()) {
+      try {
+        fs.accessSync(fullPath, fs.constants.R_OK);
+        archive.file(fullPath, { name: entryName });
+      } catch (_) { /* skip locked / inaccessible files */ }
+    }
+  }
+}
+
 // Download an entire folder as a ZIP
 app.get('/api/browse/download-folder', (req, res) => {
   if (!SHARE_ROOT) return res.status(404).end();
@@ -209,10 +234,16 @@ app.get('/api/browse/download-folder', (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(folderName)}.zip"`);
   res.setHeader('Content-Type', 'application/zip');
 
-  const archive = archiver('zip', { zlib: { level: 6 } });
-  archive.on('error', err => { console.error('Archive error:', err); res.end(); });
+  const archive = archiver('zip', { zlib: { level: 5 } });
+  archive.on('warning', err => console.warn('[zip warning]', err.message));
+  archive.on('error', err => {
+    console.error('[zip error]', err.message);
+    if (!res.headersSent) res.status(500).json({ error: 'Archive failed: ' + err.message });
+    else res.destroy();
+  });
+
   archive.pipe(res);
-  archive.directory(abs, folderName);
+  addDirToArchive(archive, abs, folderName);
   archive.finalize();
 });
 
