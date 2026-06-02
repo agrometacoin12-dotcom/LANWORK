@@ -89,6 +89,19 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 * 1024 } });
 
+// Saves directly into the shared folder (preserves original filename)
+const browseStorage = multer.diskStorage({
+  destination: (req, _, cb) => {
+    if (!SHARE_ROOT) return cb(new Error('No shared folder'));
+    const rel = (req.query.dir || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const abs = rel === '' ? SHARE_ROOT : resolveShared(rel);
+    if (!abs || !fs.existsSync(abs)) return cb(new Error('Invalid directory'));
+    cb(null, abs);
+  },
+  filename: (_, file, cb) => cb(null, file.originalname)
+});
+const browseUpload = multer({ storage: browseStorage, limits: { fileSize: 10 * 1024 * 1024 * 1024 } });
+
 // ── Static ────────────────────────────────────────────────────────────────────
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json());
@@ -167,6 +180,20 @@ app.get('/api/browse/stream', (req, res) => {
     res.writeHead(200, { 'Content-Length': total, 'Content-Type': mimeType, 'Accept-Ranges': 'bytes' });
     fs.createReadStream(abs).pipe(res);
   }
+});
+
+// Upload a file into the shared folder at the given subdirectory
+app.post('/api/browse/upload', browseUpload.single('file'), (req, res) => {
+  if (!SHARE_ROOT) return res.status(404).json({ error: 'No shared folder configured' });
+  if (!req.file) return res.status(400).json({ error: 'No file provided' });
+  const rel = (req.query.dir || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const filePath = rel ? `${rel}/${req.file.originalname}` : req.file.originalname;
+  res.json({
+    name: req.file.originalname,
+    path: filePath,
+    size: req.file.size,
+    mimeType: mime.lookup(req.file.originalname) || 'application/octet-stream'
+  });
 });
 
 // Download a shared-folder file

@@ -74,8 +74,15 @@ function switchTab(tab) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.getElementById('tab-files').classList.toggle('hidden', tab !== 'files');
   document.getElementById('tab-browse').classList.toggle('hidden', tab !== 'browse');
-  document.getElementById('upload-btn').classList.toggle('hidden', tab !== 'files');
   document.getElementById('search-box').classList.toggle('hidden', tab !== 'files');
+
+  const uploadLabel = document.getElementById('upload-btn');
+  const uploadText = uploadLabel.querySelector('span.upload-label-text');
+  if (tab === 'browse' && hasSharedFolder) {
+    uploadText.textContent = 'Upload here';
+  } else {
+    uploadText.textContent = 'Upload';
+  }
 
   if (tab === 'browse') loadBrowse(browsePath);
 }
@@ -167,6 +174,11 @@ document.getElementById('file-input').addEventListener('change', e => {
 });
 
 function uploadSingle(file) {
+  const isBrowse = currentTab === 'browse' && hasSharedFolder;
+  const url = isBrowse
+    ? `/api/browse/upload?dir=${encodeURIComponent(browsePath)}`
+    : '/api/upload';
+
   const queue = document.getElementById('upload-queue');
   const item = document.createElement('div');
   item.className = 'upload-item';
@@ -176,16 +188,18 @@ function uploadSingle(file) {
 
   const fd = new FormData();
   fd.append('file', file);
-  fd.append('username', myUser?.name || 'Anonymous');
+  if (!isBrowse) fd.append('username', myUser?.name || 'Anonymous');
 
   const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/upload');
+  xhr.open('POST', url);
   xhr.upload.addEventListener('progress', e => {
     if (e.lengthComputable) item.querySelector('.progress-fill').style.width = `${Math.round(e.loaded/e.total*100)}%`;
   });
   xhr.addEventListener('load', () => {
-    item.classList.add(xhr.status === 200 ? 'done' : 'error');
+    const ok = xhr.status === 200;
+    item.classList.add(ok ? 'done' : 'error');
     setTimeout(() => item.remove(), 1500);
+    if (ok && isBrowse) loadBrowse(browsePath); // refresh the folder view
   });
   xhr.addEventListener('error', () => { item.classList.add('error'); });
   xhr.send(fd);
